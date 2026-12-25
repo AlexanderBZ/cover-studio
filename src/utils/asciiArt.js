@@ -298,8 +298,94 @@ export function mapCellToGlyph(rgb, ramp, isLightSurface) {
   return { ch, color: `rgb(${tr},${tg},${tb})` };
 }
 
+const TARGET_ASPECT = 1630 / 652; // 2.5 (5:2)
+
 /**
- * Samples an uploaded image File into a reusable 5:2 ASCII + underpainting payload.
+ * Computes the 5:2 crop window for a given source width/height and normalized pan (0..1).
+ */
+export function computeCoverCrop(srcWidth, srcHeight, panX = 0.5, panY = 0.5) {
+  const srcAspect = srcWidth / srcHeight;
+  let sx = 0;
+  let sy = 0;
+  let sw = srcWidth;
+  let sh = srcHeight;
+
+  if (srcAspect > TARGET_ASPECT) {
+    sw = srcHeight * TARGET_ASPECT;
+    sx = (srcWidth - sw) * clamp(panX, 0, 1);
+  } else {
+    sh = srcWidth / TARGET_ASPECT;
+    sy = (srcHeight - sh) * clamp(panY, 0, 1);
+  }
+
+  return {
+    sx,
+    sy,
+    sw,
+    sh,
+    srcAspect,
+    canPanX: srcAspect > TARGET_ASPECT + 0.01,
+    canPanY: srcAspect < TARGET_ASPECT - 0.01,
+  };
+}
+
+/**
+ * Synchronously re-crops and re-samples an already-loaded custom image at (panX, panY) in 0..1.
+ */
+export function reframeAsciiImage(customImage, panX = 0.5, panY = 0.5, targetCols = 96, targetRows = 36) {
+  const { sourceCanvas, name } = customImage;
+  const nextPanX = clamp(panX, 0, 1);
+  const nextPanY = clamp(panY, 0, 1);
+  const { sx, sy, sw, sh, srcAspect, canPanX, canPanY } = computeCoverCrop(
+    sourceCanvas.width,
+    sourceCanvas.height,
+    nextPanX,
+    nextPanY
+  );
+
+  // 1. Sample cell colors at targetCols × targetRows
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = targetCols;
+  sampleCanvas.height = targetRows;
+  const sCtx = sampleCanvas.getContext('2d');
+  sCtx.imageSmoothingEnabled = true;
+  sCtx.imageSmoothingQuality = 'high';
+  sCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, targetCols, targetRows);
+  const { data } = sCtx.getImageData(0, 0, targetCols, targetRows);
+
+  const cells = new Array(targetCols * targetRows);
+  for (let i = 0; i < targetCols * targetRows; i++) {
+    const p = i * 4;
+    cells[i] = [data[p], data[p + 1], data[p + 2]];
+  }
+
+  // 2. Compact 5:2 underpainting data URL for crisp SVG <image> + feGaussianBlur
+  const underCanvas = document.createElement('canvas');
+  underCanvas.width = 400;
+  underCanvas.height = 160;
+  const uCtx = underCanvas.getContext('2d');
+  uCtx.imageSmoothingEnabled = true;
+  uCtx.imageSmoothingQuality = 'high';
+  uCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, 400, 160);
+  const underpaintingUrl = underCanvas.toDataURL('image/jpeg', 0.85);
+
+  return {
+    name,
+    sourceCanvas,
+    srcAspect,
+    canPanX,
+    canPanY,
+    panX: nextPanX,
+    panY: nextPanY,
+    cols: targetCols,
+    rows: targetRows,
+    cells,
+    underpaintingUrl,
+  };
+}
+
+/**
+ * Samples an uploaded image File into a reusable, pannable 5:2 ASCII + underpainting payload.
  * Runs client-side on an offscreen canvas using cover (aspect-fill) cropping.
  */
 export function sampleImageFileToAscii(file, targetCols = 96, targetRows = 36) {
@@ -311,54 +397,26 @@ export function sampleImageFileToAscii(file, targetCols = 96, targetRows = 36) {
       img.onerror = () => reject(new Error('Unsupported or corrupted image'));
       img.onload = () => {
         try {
-          const targetAspect = 1630 / 652; // 2.5 (5:2)
-          const srcAspect = img.width / img.height;
-          let sx = 0;
-          let sy = 0;
-          let sw = img.width;
-          let sh = img.height;
+          // Pre-scale source onto a compact offscreen canvas (max 1200px) for fast live panning
+          const maxDim = 1200;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const sourceCanvas = document.createElement('canvas');
+          sourceCanvas.width = Math.max(1, Math.round(img.width * scale));
+          sourceCanvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = sourceCanvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, sourceCanvas.width, sourceCanvas.height);
 
-          if (srcAspect > targetAspect) {
-            sw = img.height * targetAspect;
-            sx = (img.width - sw) / 2;
-          } else {
-            sh = img.width / targetAspect;
-            sy = (img.height - sh) / 2;
-          }
-
-          // 1. Sample cell colors at targetCols × targetRows
-          const sampleCanvas = document.createElement('canvas');
-          sampleCanvas.width = targetCols;
-          sampleCanvas.height = targetRows;
-          const sCtx = sampleCanvas.getContext('2d');
-          sCtx.imageSmoothingEnabled = true;
-          sCtx.imageSmoothingQuality = 'high';
-          sCtx.drawImage(img, sx, sy, sw, sh, 0, 0, targetCols, targetRows);
-          const { data } = sCtx.getImageData(0, 0, targetCols, targetRows);
-
-          const cells = new Array(targetCols * targetRows);
-          for (let i = 0; i < targetCols * targetRows; i++) {
-            const p = i * 4;
-            cells[i] = [data[p], data[p + 1], data[p + 2]];
-          }
-
-          // 2. Compact 5:2 underpainting data URL for crisp SVG <image> + feGaussianBlur
-          const underCanvas = document.createElement('canvas');
-          underCanvas.width = 400;
-          underCanvas.height = 160;
-          const uCtx = underCanvas.getContext('2d');
-          uCtx.imageSmoothingEnabled = true;
-          uCtx.imageSmoothingQuality = 'high';
-          uCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 400, 160);
-          const underpaintingUrl = underCanvas.toDataURL('image/jpeg', 0.85);
-
-          resolve({
-            name: file.name || 'Uploaded art',
-            cols: targetCols,
-            rows: targetRows,
-            cells,
-            underpaintingUrl,
-          });
+          resolve(
+            reframeAsciiImage(
+              { name: file.name || 'Uploaded art', sourceCanvas },
+              0.5,
+              0.5,
+              targetCols,
+              targetRows
+            )
+          );
         } catch (err) {
           reject(err);
         }

@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import CoverCanvas from './CoverCanvas';
 import { TEMPLATES, DEFAULT_CONFIG } from '../templates/coverTemplates';
+import { computeCoverCrop } from '../utils/asciiArt';
 
 describe('CoverCanvas deterministic renderer', () => {
   test.each(TEMPLATES.map((t) => [t.id, t.fullName]))(
@@ -101,5 +102,24 @@ describe('CoverCanvas deterministic renderer', () => {
     const withCustom = render(<CoverCanvas config={cfg} customAsciiImage={customImage} />);
     expect(withCustom.container.querySelector('image')).toBeInTheDocument();
     withCustom.unmount();
+  });
+
+  test('computeCoverCrop enables vertical or horizontal panning when image overflows 5:2', () => {
+    const tall = computeCoverCrop(1000, 1000, 0.5, 0);
+    expect(tall.canPanY).toBe(true);
+    expect(tall.canPanX).toBe(false);
+    expect(tall.sy).toBe(0);
+
+    const tallBottom = computeCoverCrop(1000, 1000, 0.5, 1);
+    expect(tallBottom.sy).toBeCloseTo(600, 1);
+
+    const wide = computeCoverCrop(4000, 1000, 1, 0.5);
+    expect(wide.canPanX).toBe(true);
+    expect(wide.canPanY).toBe(false);
+    expect(wide.sx).toBeCloseTo(1500, 1);
+
+    const exact = computeCoverCrop(1630, 652, 0.5, 0.5);
+    expect(exact.canPanX).toBe(false);
+    expect(exact.canPanY).toBe(false);
   });
 });

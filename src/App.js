@@ -8,7 +8,7 @@ import {
 } from './templates/coverTemplates';
 import { hashString } from './utils/prng';
 import { exportPng, exportSvg, CANVAS_WIDTH, CANVAS_HEIGHT } from './utils/exportCover';
-import { ASCII_SCENES, sampleImageFileToAscii } from './utils/asciiArt';
+import { ASCII_SCENES, sampleImageFileToAscii, reframeAsciiImage } from './utils/asciiArt';
 import './App.css';
 
 const VARIATION_OFFSETS = [0, 17, 43, 79, 113, 157];
@@ -97,11 +97,15 @@ function App() {
   const [exporting, setExporting] = useState(false);
   const [customAsciiImage, setCustomAsciiImage] = useState(null);
   const [asciiUploadError, setAsciiUploadError] = useState('');
+  const [isDraggingArt, setIsDraggingArt] = useState(false);
 
   const svgRef = useRef(null);
   const titleInputRef = useRef(null);
   const exportMenuRef = useRef(null);
   const asciiFileInputRef = useRef(null);
+  const dragStateRef = useRef(null);
+  const dragRafRef = useRef(null);
+  const dragMovedRef = useRef(false);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -110,7 +114,10 @@ function App() {
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
+    };
   }, []);
 
   const flashToast = (msg) => {
@@ -161,10 +168,77 @@ function App() {
       const sampled = await sampleImageFileToAscii(file);
       setCustomAsciiImage(sampled);
       setConfig((prev) => ({ ...prev, template: 'ascii-art' }));
-      flashToast(`Stylized "${sampled.name}"`);
+      flashToast(
+        sampled.canPanX || sampled.canPanY
+          ? `Stylized "${sampled.name}" — drag canvas to reposition`
+          : `Stylized "${sampled.name}"`
+      );
     } catch (err) {
       setAsciiUploadError(err?.message || 'Could not load image.');
     }
+  };
+
+  const canPanArt =
+    config.template === 'ascii-art' &&
+    Boolean(customAsciiImage && (customAsciiImage.canPanX || customAsciiImage.canPanY));
+
+  const handleArtPointerDown = (e) => {
+    if (!canPanArt || e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragMovedRef.current = false;
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startPanX: customAsciiImage.panX ?? 0.5,
+      startPanY: customAsciiImage.panY ?? 0.5,
+      width: rect.width,
+      height: rect.height,
+      srcAspect: customAsciiImage.srcAspect,
+      canPanX: customAsciiImage.canPanX,
+      canPanY: customAsciiImage.canPanY,
+    };
+    setIsDraggingArt(true);
+  };
+
+  const handleArtPointerMove = (e) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.hypot(dx, dy) > 4) {
+      dragMovedRef.current = true;
+    }
+
+    const targetAspect = CANVAS_WIDTH / CANVAS_HEIGHT;
+    let nextPanX = drag.startPanX;
+    let nextPanY = drag.startPanY;
+
+    if (drag.canPanX) {
+      const overflowPxX = Math.max(1, drag.width * (drag.srcAspect / targetAspect - 1));
+      nextPanX = Math.max(0, Math.min(1, drag.startPanX - dx / overflowPxX));
+    }
+    if (drag.canPanY) {
+      const overflowPxY = Math.max(1, drag.height * (targetAspect / drag.srcAspect - 1));
+      nextPanY = Math.max(0, Math.min(1, drag.startPanY - dy / overflowPxY));
+    }
+
+    if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
+    dragRafRef.current = requestAnimationFrame(() => {
+      setCustomAsciiImage((prev) =>
+        prev && prev.sourceCanvas ? reframeAsciiImage(prev, nextPanX, nextPanY) : prev
+      );
+    });
+  };
+
+  const handleArtPointerUp = (e) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    dragStateRef.current = null;
+    setIsDraggingArt(false);
   };
 
   const handleLoadSample = () => {
@@ -383,15 +457,30 @@ function App() {
             /* 1-Up Hero Canvas + Attached Title & Seed Dock */
             <section className="hero-block">
               <div
-                className="canvas-frame"
-                title="Click title to edit"
+                className={`canvas-frame ${canPanArt ? 'pannable' : ''} ${
+                  isDraggingArt ? 'panning' : ''
+                }`}
+                title={canPanArt ? 'Drag to reposition artwork' : 'Click title to edit'}
+                onPointerDown={handleArtPointerDown}
+                onPointerMove={handleArtPointerMove}
+                onPointerUp={handleArtPointerUp}
+                onPointerCancel={handleArtPointerUp}
               >
                 <CoverCanvas
                   ref={svgRef}
                   config={config}
                   customAsciiImage={customAsciiImage}
-                  onTitleClick={() => titleInputRef.current?.focus()}
+                  onTitleClick={() => {
+                    if (!dragMovedRef.current) {
+                      titleInputRef.current?.focus();
+                    }
+                  }}
                 />
+                {canPanArt && !isDraggingArt && (
+                  <span className="pan-hint-pill" aria-hidden="true">
+                    Drag to reposition art
+                  </span>
+                )}
               </div>
 
               {/* Direct Title + Deterministic Seed Dock (always attached to canvas) */}
@@ -943,6 +1032,21 @@ function App() {
                             Clear ({customAsciiImage.name.slice(0, 14)})
                           </button>
                         )}
+                        {canPanArt &&
+                          (customAsciiImage.panX !== 0.5 || customAsciiImage.panY !== 0.5) && (
+                            <button
+                              type="button"
+                              className="pill-choice"
+                              onClick={() =>
+                                setCustomAsciiImage((prev) =>
+                                  prev && prev.sourceCanvas ? reframeAsciiImage(prev, 0.5, 0.5) : prev
+                                )
+                              }
+                              title="Re-center uploaded artwork"
+                            >
+                              Reset Crop
+                            </button>
+                          )}
                       </div>
                       {asciiUploadError && <p className="inline-error">{asciiUploadError}</p>}
 
