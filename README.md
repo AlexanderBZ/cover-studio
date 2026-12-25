@@ -1,70 +1,94 @@
-# Getting Started with Create React App
+# Cover Studio
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A deterministic **5:2 (`1630×652` / `3260×1304`) X Article Cover Generator** built with React and pure SVG. Every cover is driven by a seeded PRNG (`mulberry32`), so any design can be reproduced pixel-identically from its seed and JSON recipe.
 
-## Available Scripts
+**Live App:** [cover-studio-liard.vercel.app](https://cover-studio-liard.vercel.app)
 
-In the project directory, you can run:
+---
 
-### `npm start`
+## Features
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+- **22 Deterministic Styles** — 14 minimal architectural templates and 8 playful/stylized templates, all rendered as crisp, resolution-independent SVGs.
+- **Painted ASCII Art** — Soft-blurred underpainting topped with a luminance-mapped, color-tuned monospace ASCII grid. Includes 4 procedural impressionist scenes (*Meadow*, *Sky*, *Sunset*, *Nocturne*) plus **custom image upload** to stylize any painting or photo.
+- **Seeded Determinism & 6-Up Variations** — Step through seeds, undo seed history, hash your article title into a repeatable seed, or compare 6 deterministic variations side-by-side.
+- **Safe-Zone Typography** — Automatic multi-line wrapping and font-size fitting so long headlines stay legible and never collide with template geometry.
+- **Dark & Light Surfaces** — Presets for *Pitch Black*, *Carbon*, and *Inverted Light*, plus custom hex pickers with contrast-aware palettes.
+- **Pin & Compare** — Pin favorite seeds to a comparison tray and restore any cover with one click.
+- **Instant Client-Side Export** — Download **2× Retina PNG (`3260×1304`)**, **1× PNG (`1630×652`)**, **Vector SVG**, or copy/paste a reproducible **JSON recipe**.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+---
 
-### `npm test`
+## Styles
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+| Category | Templates |
+| --- | --- |
+| **Minimal (14)** | Timeline Clipping, Orbital Circles, Node Graph, Orbital Ellipses, Circle Crosshairs, Circuit Branches, Wireframe Cards, Live Studio, Dot Grid, Spectrum Ruler, Minimal Aperture, Swiss Editorial Grid, Minimal Waveform, Isometric Blueprint |
+| **Fun & Stylized (8)** | Playful Blobs, Playful Stickers, 8-Bit Arcade Critters, Bauhaus Pop, Curious Characters, Playful Stamps, Kinetic Squiggles, **Painted ASCII Art** |
 
-### `npm run build`
+---
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Quick Start
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+### Prerequisites
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+- Node.js 18+ and npm
 
-### `npm run eject`
+### Installation & Local Development
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+```bash
+git clone https://github.com/AlexanderBZ/cover-studio.git
+cd cover-studio
+npm install
+npm start
+```
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+Open [http://localhost:3000](http://localhost:3000) in your browser (or run `PORT=3030 npm start` if port 3000 is in use).
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+### Available Scripts
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+| Command | Description |
+| --- | --- |
+| `npm start` | Runs the development server with hot reload |
+| `CI=true npm test` | Runs the Jest & React Testing Library test suite (including determinism & dark/light smoke tests for every template) |
+| `npm run build` | Creates an optimized production build in `build/` |
 
-## Learn More
+---
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+## Project Structure
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+```text
+cover-studio/
+├── public/                     # Static assets, favicon, manifest
+├── src/
+│   ├── components/
+│   │   ├── CoverCanvas.js      # Pure deterministic SVG renderer & typography engine
+│   │   └── CoverCanvas.test.js # Determinism, safe-zone & template smoke tests
+│   ├── templates/
+│   │   └── coverTemplates.js   # Single source of truth for templates, palettes & defaults
+│   ├── utils/
+│   │   ├── asciiArt.js         # Procedural impressionist scenes & image-to-ASCII sampler
+│   │   ├── exportCover.js      # Client-side SVG & 1×/2× PNG exporter
+│   │   ├── prng.js             # Seeded mulberry32 PRNG & hashing helpers
+│   │   └── prng.test.js        # PRNG determinism tests
+│   ├── App.js                  # Studio shell (1-Up, 6-Up, Styles strip, Customize drawer)
+│   └── App.css                 # Studio styling
+└── AGENTS.md                   # Engineering invariants & checklist for adding styles
+```
 
-### Code Splitting
+---
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+## Adding a New Style
 
-### Analyzing the Bundle Size
+1. Add the template metadata object to `TEMPLATES` in `src/templates/coverTemplates.js`.
+2. Implement `render<TemplateName>(config, rng)` in `src/components/CoverCanvas.js` using only the passed `rng` (never `Math.random()` or `Date.now()`).
+3. Register its safe-zone bounds in `getSafeZones(template)` and wire it into the template `switch`.
+4. Run `CI=true npm test && npm run build` — `CoverCanvas.test.js` automatically smoke-tests every template on both dark and light surfaces.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+---
 
-### Making a Progressive Web App
+## Tech Stack
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- **React** (Create React App)
+- **Pure SVG** + seeded `mulberry32` PRNG
+- **HTML5 Canvas** (client-side 1×/2× PNG export & image-to-ASCII sampling)
+- **Vercel** (automatic Git deployments on push to `main`)
